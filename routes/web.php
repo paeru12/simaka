@@ -1,4 +1,5 @@
 <?php
+
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\IndexController;
@@ -18,8 +19,9 @@ use App\Http\Controllers\JurusanController;
 use App\Http\Controllers\PotonganController;
 use App\Http\Controllers\QrGuruController;
 use App\Http\Controllers\QrKelasController;
-use App\Http\Controllers\rekapController; 
+use App\Http\Controllers\rekapController;
 use App\Http\Controllers\RuanganController;
+use App\Http\Controllers\HariLiburController;
 
 Route::get('/login', [AdminController::class, 'login'])->name('login');
 Route::post('/login', [AdminController::class, 'loginCheck'])->name('loginCheck');
@@ -41,6 +43,7 @@ Route::middleware(['auth'])->group(function () {
     Route::resource('/setting', SettingController::class);
     Route::resource('administrator', AdminController::class);
     Route::resource('potongan-gaji', PotonganController::class);
+    Route::resource('/hari-libur', HariLiburController::class);
     // endsidebar
     Route::delete('/absensih/{id}', [AbsensiHarianController::class, 'destroy'])->name('absensih.destroy');
     Route::post('/absensih/data', [AbsensiHarianController::class, 'data'])->name('absensi.harian.data');
@@ -48,7 +51,7 @@ Route::middleware(['auth'])->group(function () {
     Route::resource('/rekap', GajiController::class)->except(['show']);
     Route::resource('/gaji-guru', gajianguruController::class)->except(['show']);
     Route::get('/laporan-gaji-all', [gajiansController::class, 'indexAll'])->name('gaji.indexAll');
-    Route::post('/gaji-filterAll', [gajiansController::class, 'filterAll'])->name('gaji.filterAll'); 
+    Route::post('/gaji-filterAll', [gajiansController::class, 'filterAll'])->name('gaji.filterAll');
     Route::get('/profile/{id}/edit', [AdminController::class, 'edits'])->name('admin.edits');
     Route::put('/admin/{id}/update-profile', [AdminController::class, 'updateProfile'])->name('admin.update-profile');
     Route::put('/admin/{id}/update-akun', [AdminController::class, 'updateAkun'])->name('admin.update-akun');
@@ -97,4 +100,12 @@ Route::middleware(['auth'])->group(function () {
     Route::post('rekapp/filter', [rekapController::class, 'filter'])->name('rekap-filter');
     Route::post('rekapp/filterAll', [rekapController::class, 'filterAll'])->name('rekap.filterAll');
     Route::get('/rekapp/export', [rekapController::class, 'export']);
+    Route::post('/hari-libur/filter', [HariLiburController::class, 'filter'])
+        ->name('hari-libur.filter');
+
+    // sinkronisasi hari libur
+    Route::post(
+        '/hari-libur/sync',
+        [HariLiburController::class, 'sync']
+    )->name('hari-libur.sync');
 });

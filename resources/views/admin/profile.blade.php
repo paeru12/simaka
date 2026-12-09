@@ -46,6 +46,7 @@
                         Non-Aktif
                         @endif
                     </p>
+                    {{-- <a href="/qr-guru/{{$data->id}}/download" class="btn btn-purple btn-sm mt-1">Download ID Card</a> --}}
                 </div>
             </div>
         </div>

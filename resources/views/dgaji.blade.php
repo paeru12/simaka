@@ -1,190 +1,739 @@
 @extends('layout.layout')
-@section('title', 'Slip Gaji Guru')
+@section('title', 'Slip Gaji')
+
 @section('content')
-@php
-$bulanTahun = \Carbon\Carbon::createFromDate($tahun, $bulan, 1)->translatedFormat('F Y');
-@endphp
-<div class="pagetitle">
-    <h1>Slip Gaji {{ ucfirst($guru->jabatan->jabatan) }}</h1>
-    <nav>
-        <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a href="/">Home</a></li>
-            <li class="breadcrumb-item"><a href="{{route('laporan-gaji.index')}}">Laporan Gaji</a></li>
-            <li class="breadcrumb-item active">Slip Gaji</li>
-        </ol>
-    </nav>
-    <button type="button" id="printBtn" class="btn btn-purple btn-sm mt-2 d-print-none" onclick="downloadPDF()">Download
-        PDF</button>
-</div>
-<section class="section">
-    <div class="card">
-        <div class="card-body" id="printArea">
-            <div style="text-align: center; padding-bottom: 10px; margin-bottom: 20px; margin-top:10;">
-                <img src="{{ asset('assets/img/kopnew.jpg') }}" alt="Kop Surat" style="width:100%;">
-            </div>
-            <h5 class="card-title text-black text-center text-uppercase mb-0 pb-0">Slip Gaji</h5>
-            <p class="card-text text-center">{{$bulanTahun}}</p>
-            <table style="width:100%; border:none;">
 
-                <tr>
-                    <td>Nama</td>
-                    <td class="text-capitalize">: {{ $guru->nama }}</td>
-                </tr>
-                <tr>
-                    <td>Jabatan</td>
-                    <td class="text-capitalize">: {{ $guru->jabatan->jabatan }}</td>
-                </tr>
+    @php
+        use Carbon\Carbon;
 
-                <tr>
-                    <td colspan="2">
-                        <h6 class="text-black fw-semibold">Penghasilan (A)</h6>
-                    </td>
-                </tr>
+        $bulanTahun = Carbon::createFromDate($tahun, $bulan, 1)->translatedFormat('F Y');
+    @endphp
 
-                <tr>
-                    <td>Gaji Pokok</td>
-                    <td>: Rp. {{ number_format($gapok, 0, ',', '.') }}</td>
-                </tr>
-                <tr>
-                    <td>Tunjangan</td>
-                    <td>: Rp. 0</td>
-                </tr>
-                <tr>
-                    <td>Total Penghasilan (A)</td>
-                    <td>: Rp. {{ number_format($gapok, 0, ',', '.') }}</td>
-                </tr>
-            </table>
-            @if($guru->jabatan->jabatan == 'guru')
-            <h6 class="text-black fw-semibold">Penghasilan Mengajar (B)</h6>
-            <table style="width:100%; border:none;" class="mt-2">
-                <thead>
-                    <th>No.</th>
-                    <th>Mata Pelajaran</th>
-                    <th>Total Masuk x Honor per Mapel</th>
-                    <th>Total Honor</th>
-                </thead>
-                <tbody>
-                    @forelse($absensi as $item)
-                    <tr>
-                        <th>{{ $loop->iteration }}.</th>
-                        <td class="text-capitalize">{{ $item->mataPelajaran->nama_mapel }}</td>
-                        <td>{{ $item->hadir }} x {{ number_format($gajiMengajar, 0, ',', '.') }}</td>
-                        <td>Rp. {{ number_format($item->hadir * $gajiMengajar, 0, ',', '.') }}</td>
-                    </tr>
-                    @empty
-                    <tr>
-                        <td colspan="4" class="text-center">Tidak ada data</td>
-                    </tr>
-                    @endforelse
-                    @if($absensi)
-                    <tr>
-                    <tr>
-                        <td colspan="3">Total Penghasilan (B)</td>
-                        <td>Rp. {{ number_format($totalMengajar, 0, ',', '.') }}</td>
-                    </tr>
+    <div class="pagetitle">
+        <h1>Slip Gaji</h1>
 
-                    </tr>
-                    @endif
-                </tbody>
-            </table>
-            @endif
-            <div class="potongan">
-                @if($guru->jabatan->jabatan == 'guru')
-                <h6 class="text-black fw-semibold mt-3">Potongan (C)</h6>
-                @else
-                <h6 class="text-black fw-semibold mt-3">Potongan (B)</h6>
-                @endif
-                <table style="width:100%; border:none;" class="mt-2">
-                    <thead>
-                        <th>Jenis Potongan</th>
-                        <th>Jumlah</th>
-                    </thead>
-                    <tbody>
-                        @forelse($potongan as $item)
-                        <tr>
-                            <td class="text-capitalize">{{ $item->nama_potongan }}</td>
-                            <td>Rp. {{ number_format($item->jumlah_potongan, 0, ',', '.') }}</td>
-                        </tr>
-                        @empty
-                        <tr>
-                            <td colspan="3" class="text-center">Tidak ada data</td>
-                        </tr>
-                        @endforelse
-                        @if($potongan)
-                        <tr>
-                        <tr>
-                            @if($guru->jabatan->jabatan == 'guru')
-                            <td>Total Potongan (C)</td>
-                            @else
-                            <td>Total Potongan (B)</td>
-                            @endif
-                            <td>Rp. {{ number_format($totalPotongan, 0, ',', '.') }}</td>
-                        </tr>
-                        </tr>
-                        @endif
-                    </tbody>
-                </table>
-            </div>
-            @if($guru->jabatan->jabatan == 'guru')
-            <h6 class="text-black fw-bold">
-                Total Penghasilan (A + B - C): Rp. {{ number_format($totalAkhir, 0, ',', '.') }}
-            </h6>
-            @else
-            <h6 class="text-black fw-bold">
-                Total Penghasilan (A - B): Rp. {{ number_format($totalAkhir, 0, ',', '.') }}
-            </h6>
-            @endif
-            <div class="d-flex justify-content-center mt-5">
-                <table style="width: 80%; border: none;">
-                    <tr class="d-flex justify-content-between align-items-end">
-                        <td style="text-align: left; border: none;">
-                            
-                        </td>
-                        <td style="text-align: right; border: none;">
-                            Malang, {{ now()->translatedFormat('d F Y') }}<br>
-                            Bendahara Sekolah
-                        </td>
-                    </tr>
-                    <tr class="d-flex justify-content-between align-items-end">
-                        <td style="height: 80px; border: none;"></td>
-                        <td style="border: none;"></td>
-                    </tr>
-                    <tr class="d-flex justify-content-between align-items-end">
-                        <td style="text-align: left; border: none;" class="text-capitalize">
-                            
-                        </td>
-                        <td style="text-align: right; border: none;" class="text-capitalize">
-                            {{$jabatan->nama}}
-                        </td>
-                    </tr>
-                </table>
-            </div>
-        </div>
+        <nav>
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item">
+                    <a href="/">Home</a>
+                </li>
+
+                <li class="breadcrumb-item">
+                    <a href="{{ route('laporan-gaji.index') }}">
+                        Laporan Gaji
+                    </a>
+                </li>
+
+                <li class="breadcrumb-item active">
+                    Slip Gaji
+                </li>
+            </ol>
+        </nav>
+
+        <button class="btn btn-purple btn-sm mt-2 d-print-none" onclick="downloadPDF()">
+
+            Download PDF
+
+        </button>
     </div>
-</section>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-<script>
-    function downloadPDF() {
-        const element = document.getElementById('printArea');
-        const opt = {
-            margin: [0, 0, 0, 0],
-            filename: 'slip-gaji-{{$guru->nama}}-{{$bulanTahun}}.pdf',
-            image: {
-                type: 'jpeg',
-                quality: 1
-            },
-            html2canvas: {
-                scale: 4
-            },
-            jsPDF: {
-                unit: 'mm',
-                format: 'a4',
-                orientation: 'portrait'
-            }
-        };
+    <section class="section">
 
-        html2pdf().set(opt).from(element).save();
-    }
-</script>
+        <div class="card shadow-sm">
+
+            <div class="card-body p-4" id="printArea">
+
+                {{-- ========================= --}}
+                {{-- KOP SURAT                --}}
+                {{-- ========================= --}}
+
+                <div class="text-center mb-3">
+
+                    <img src="{{ asset('assets/img/kopnew.jpg') }}" class="img-fluid" style="width:100%;">
+
+                </div>
+
+                {{-- ========================= --}}
+                {{-- IDENTITAS                --}}
+                {{-- ========================= --}}
+
+                <div class="border rounded p-3 mb-4">
+
+                    <div class="row">
+
+                        <div class="col-6">
+
+                            <table class="table table-borderless table-sm mb-0">
+
+                                <tr>
+                                    <th width="120">Nama</th>
+                                    <td>: {{ $guru->nama }}</td>
+                                </tr>
+
+                                <tr>
+                                    <th width="120">Jabatan</th>
+                                    <td class="text-capitalize">: {{ $guru->jabatan->jabatan }}</td>
+                                </tr>
+
+                                <tr>
+                                    <th width="120">Periode</th>
+                                    <td>: {{ $bulanTahun }}</td>
+                                </tr>
+
+                            </table>
+
+                        </div>
+
+                        <div class="col-6">
+
+                            <table class="table table-borderless table-sm mb-0">
+
+                                <tr>
+                                    <th width="150">
+                                        Total Hadir Harian
+                                    </th>
+
+                                    <td>: {{ $hadirHarian }} Hari</td>
+
+                                </tr>
+
+                                <tr>
+
+                                    <th width="150">Total JP Mengajar</th>
+
+                                    <td>: {{ $totalJP }} JP</td>
+
+                                </tr>
+
+                                <tr>
+
+                                    <th width="150">Honor / JP</th>
+
+                                    <td>: Rp {{ number_format($honorPerJP, 0, ',', '.') }}</td>
+
+                                </tr>
+
+                            </table>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+                {{-- ========================= --}}
+                {{-- PENGHASILAN              --}}
+                {{-- ========================= --}}
+
+                <h5 class="fw-bold border-bottom pb-2 mb-3">
+
+                    PENGHASILAN
+
+                </h5>
+                <table class="table table-bordered table-sm align-middle mb-4">
+
+                    <tbody>
+
+                        <tr>
+
+                            <th width="55%">
+                                Nominal Gaji / Hari
+                            </th>
+
+                            <td class="text-end">
+
+                                Rp
+                                {{ number_format($guru->jabatan->nominal_gaji, 0, ',', '.') }}
+
+                            </td>
+
+                        </tr>
+
+                        <tr>
+
+                            <th>
+                                Total Hadir Harian
+                            </th>
+
+                            <td class="text-end">
+
+                                {{ $hadirHarian }}
+                                Hari
+
+                            </td>
+
+                        </tr>
+
+                        <tr>
+
+                            <th>
+                                Gaji Pokok
+                            </th>
+
+                            <td class="text-end">
+
+                                Rp
+                                {{ number_format($gapok, 0, ',', '.') }}
+
+                            </td>
+
+                        </tr>
+
+                        @if ($guru->jabatan->jabatan == 'guru')
+                            <tr>
+
+                                <th>
+                                    Honor Mengajar
+                                </th>
+
+                                <td class="text-end">
+
+                                    Rp
+                                    {{ number_format($totalMengajar, 0, ',', '.') }}
+
+                                </td>
+
+                            </tr>
+                        @endif
+
+                        <tr class="table-light fw-bold">
+
+                            <th>
+                                Total Penghasilan
+                            </th>
+
+                            <td class="text-end">
+
+                                Rp
+                                {{ number_format($gapok + ($guru->jabatan->jabatan == 'guru' ? $totalMengajar : 0), 0, ',', '.') }}
+
+                            </td>
+
+                        </tr>
+
+                    </tbody>
+
+                </table>
+
+                @if ($guru->jabatan->jabatan == 'guru')
+
+                    {{-- ========================= --}}
+                    {{-- STATISTIK MENGAJAR --}}
+                    {{-- ========================= --}}
+
+                    <h5 class="fw-bold border-bottom pb-2 mb-3">
+
+                        STATISTIK MENGAJAR
+
+                    </h5>
+
+                    <table class="table table-bordered table-sm align-middle">
+
+                        <thead class="table-light">
+
+                            <tr>
+
+                                <th width="50">
+                                    No
+                                </th>
+
+                                <th>
+                                    Mata Pelajaran
+                                </th>
+
+                                <th class="text-center">
+                                    Hadir
+                                </th>
+
+                                <th class="text-center">
+                                    JP / Jadwal
+                                </th>
+
+                                <th class="text-center">
+                                    Total JP
+                                </th>
+
+                                <th class="text-end">
+                                    Honor / JP
+                                </th>
+
+                                <th class="text-end">
+                                    Total Honor
+                                </th>
+
+                            </tr>
+
+                        </thead>
+
+                        <tbody>
+                            @forelse($detailMapel as $item)
+                                <tr>
+
+                                    <td class="text-center">
+                                        {{ $loop->iteration }}
+                                    </td>
+
+                                    <td class="text-capitalize">
+                                        {{ $item->mapel }}
+                                    </td>
+
+                                    <td class="text-center">
+                                        {{ $item->hadir }}
+                                    </td>
+
+                                    <td class="text-center">
+                                        {{ $item->jp }} JP
+                                    </td>
+
+                                    <td class="text-center">
+                                        {{ $item->total_jp }} JP
+                                    </td>
+
+                                    <td class="text-end">
+                                        Rp {{ number_format($honorPerJP, 0, ',', '.') }}
+                                    </td>
+
+                                    <td class="text-end">
+                                        Rp {{ number_format($item->honor, 0, ',', '.') }}
+                                    </td>
+
+                                </tr>
+
+                            @empty
+
+                                <tr>
+
+                                    <td colspan="7" class="text-center text-muted">
+
+                                        Tidak ada data mengajar
+
+                                    </td>
+
+                                </tr>
+                            @endforelse
+
+                        </tbody>
+
+                        @if ($detailMapel->count())
+                            <tfoot class="table-light">
+
+                                <tr>
+
+                                    <th colspan="4" class="text-end">
+
+                                        Total JP Mengajar
+
+                                    </th>
+
+                                    <th class="text-center">
+
+                                        {{ $totalJP }} JP
+
+                                    </th>
+
+                                    <th></th>
+
+                                    <th></th>
+
+                                </tr>
+
+                                <tr>
+
+                                    <th colspan="6" class="text-end">
+
+                                        Total Honor Mengajar
+
+                                    </th>
+
+                                    <th class="text-end">
+
+                                        Rp {{ number_format($totalMengajar, 0, ',', '.') }}
+
+                                    </th>
+
+                                </tr>
+
+                            </tfoot>
+                        @endif
+
+                    </table>
+
+                @endif
+
+                {{-- ========================= --}}
+                {{-- POTONGAN --}}
+                {{-- ========================= --}}
+
+                <h5 class="fw-bold border-bottom pb-2 mt-4 mb-3">
+
+                    POTONGAN
+
+                </h5>
+
+                <table class="table table-bordered table-sm align-middle">
+
+                    <thead class="table-light">
+
+                        <tr>
+
+                            <th>
+
+                                Jenis Potongan
+
+                            </th>
+
+                            <th width="220" class="text-end">
+
+                                Nominal
+
+                            </th>
+
+                        </tr>
+
+                    </thead>
+
+                    <tbody>
+
+                        @forelse($potongan as $item)
+                            <tr>
+
+                                <td class="text-capitalize">
+
+                                    {{ $item->nama_potongan }}
+
+                                </td>
+
+                                <td class="text-end">
+
+                                    Rp {{ number_format($item->jumlah_potongan, 0, ',', '.') }}
+
+                                </td>
+
+                            </tr>
+
+                        @empty
+
+                            <tr>
+
+                                <td colspan="2" class="text-center text-muted">
+
+                                    Tidak ada data potongan
+
+                                </td>
+
+                            </tr>
+                        @endforelse
+
+                    </tbody>
+
+                    <tfoot class="table-light">
+
+                        <tr>
+
+                            <th class="text-end">
+
+                                Total Potongan
+
+                            </th>
+
+                            <th class="text-end">
+
+                                Rp {{ number_format($totalPotongan, 0, ',', '.') }}
+
+                            </th>
+
+                        </tr>
+
+                    </tfoot>
+
+                </table>
+
+                @php
+
+                    $gajiKotor = $gapok + ($guru->jabatan->jabatan == 'guru' ? $totalMengajar : 0);
+
+                @endphp
+
+                {{-- ========================= --}}
+                {{-- RINGKASAN GAJI --}}
+                {{-- ========================= --}}
+
+                <h5 class="fw-bold border-bottom pb-2 mt-4 mb-3">
+
+                    RINGKASAN GAJI
+
+                </h5>
+
+                <table class="table table-borderless">
+
+                    <tbody>
+                        <tr>
+
+                            <th width="320">
+                                Gaji Pokok
+                            </th>
+
+                            <td width="20">
+                                :
+                            </td>
+
+                            <td class="text-end">
+                                Rp {{ number_format($gapok, 0, ',', '.') }}
+                            </td>
+
+                        </tr>
+
+                        @if ($guru->jabatan->jabatan == 'guru')
+                            <tr>
+
+                                <th>
+                                    Honor Mengajar
+                                </th>
+
+                                <td>
+                                    :
+                                </td>
+
+                                <td class="text-end">
+                                    Rp {{ number_format($totalMengajar, 0, ',', '.') }}
+                                </td>
+
+                            </tr>
+                        @endif
+
+                        <tr>
+
+                            <th>
+                                Gaji Kotor
+                            </th>
+
+                            <td>
+                                :
+                            </td>
+
+                            <td class="text-end fw-semibold">
+                                Rp {{ number_format($gajiKotor, 0, ',', '.') }}
+                            </td>
+
+                        </tr>
+
+                        <tr>
+
+                            <th>
+                                Total Potongan
+                            </th>
+
+                            <td>
+                                :
+                            </td>
+
+                            <td class="text-end text-danger">
+                                - Rp {{ number_format($totalPotongan, 0, ',', '.') }}
+                            </td>
+
+                        </tr>
+
+                        <tr class="table-success">
+
+                            <th class="fs-5">
+                                GAJI BERSIH
+                            </th>
+
+                            <td class="fs-5">
+                                :
+                            </td>
+
+                            <td class="text-end fw-bold fs-4">
+
+                                Rp {{ number_format($totalAkhir, 0, ',', '.') }}
+
+                            </td>
+
+                        </tr>
+
+                    </tbody>
+
+                </table>
+
+                {{-- =============================== --}}
+                {{-- TANDA TANGAN --}}
+                {{-- =============================== --}}
+
+                <div class="row mt-5">
+
+                    <div class="col-6 text-center">
+
+                    </div>
+
+                    <div class="col-6 text-center">
+
+                        <p class="mb-1">
+
+                            Malang,
+                            {{ now()->translatedFormat('d F Y') }}
+
+                        </p>
+
+                        <p>
+
+                            Bendahara Sekolah
+
+                        </p>
+
+                        <div style="height:90px;"></div>
+
+                        <strong class="text-capitalize">
+
+                            {{ $jabatan->nama }}
+
+                        </strong>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </section>
+
+    <style>
+        /* ==============================
+            Hanya digunakan saat export PDF
+        ============================== */
+
+        #printArea.pdf-mode {
+
+            font-size: 12px;
+            line-height: 1.2;
+
+        }
+
+        #printArea.pdf-mode h2 {
+
+            font-size: 22px;
+
+        }
+
+        #printArea.pdf-mode h5 {
+
+            font-size: 16px;
+
+            margin-top: 8px;
+
+            margin-bottom: 8px;
+
+        }
+
+        #printArea.pdf-mode table {
+
+            margin-bottom: 10px;
+
+        }
+
+        #printArea.pdf-mode .table th,
+        #printArea.pdf-mode .table td {
+
+            padding: 4px 6px;
+
+            vertical-align: middle;
+
+        }
+
+        #printArea.pdf-mode .table-sm th,
+        #printArea.pdf-mode .table-sm td {
+
+            padding: 3px 5px;
+
+        }
+
+        #printArea.pdf-mode .row {
+
+            margin-bottom: 5px;
+
+        }
+
+        #printArea.pdf-mode p {
+
+            margin-bottom: 4px;
+
+        }
+
+        #printArea.pdf-mode hr {
+
+            margin: 6px 0;
+
+        }
+
+        #printArea.pdf-mode .card {
+
+            border: none;
+
+        }
+
+        #printArea.pdf-mode .fs-4 {
+
+            font-size: 22px !important;
+
+        }
+
+        #printArea.pdf-mode .fs-5 {
+
+            font-size: 16px !important;
+
+        }
+    </style>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+    <script>
+        function downloadPDF() {
+
+            const element = document.getElementById('printArea');
+
+            element.classList.add('pdf-mode');
+
+            const opt = {
+
+                margin: [0, 0, 0, 0],
+
+                filename: 'Slip Gaji {{ $guru->nama }} - {{ $bulanTahun }}.pdf',
+
+                image: {
+                    type: 'jpeg',
+                    quality: 1
+                },
+
+                html2canvas: {
+                    scale: 2.5,
+                    useCORS: true,
+                    scrollY: 0
+                },
+
+                jsPDF: {
+                    unit: 'mm',
+                    format: 'a4',
+                    orientation: 'portrait'
+                },
+
+                pagebreak: {
+                    mode: ['avoid-all', 'css']
+                }
+
+            };
+
+            html2pdf()
+                .set(opt)
+                .from(element)
+                .save()
+                .then(() => {
+
+                    element.classList.remove('pdf-mode');
+
+                });
+
+        }
+    </script>
+
 @endsection

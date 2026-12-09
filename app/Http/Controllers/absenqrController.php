@@ -5,15 +5,17 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Illuminate\Support\Carbon; 
+use Illuminate\Support\Carbon;
 use Illuminate\Database\QueryException;
 use App\Models\Absensi;
 use App\Models\Jadwal;
-use App\Models\QrKelas;
+use App\Models\Ruangan;
 use App\Models\AbsensiHarian;
 use Intervention\Image\ImageManager;
 use Illuminate\Support\Facades\Auth;
-class absenqrController extends Controller 
+use App\Models\Setting;
+
+class absenqrController extends Controller
 {
     function index()
     {
@@ -21,32 +23,34 @@ class absenqrController extends Controller
     }
     public function scanKelas(Request $request)
     {
-        
+
         $request->validate([
             'token' => 'required|string',
             'foto'  => 'required|image|max:4096',
+            'ip_lan' => 'required|string',
             'lat'   => 'nullable|numeric',
             'lng'   => 'nullable|numeric',
         ]);
 
-        $user = Auth::user();
-        $now = Carbon::now('Asia/Jakarta');
-        $tanggal = $now->toDateString();
-        $time = $now->format('H:i:s');
-        $qr = QrKelas::where('token', $request->token)->where('aktif', 1)->first();
-        if (!$qr) {
-            return response()->json(['message' => 'QR tidak valid atau tidak aktif'], 422);
+        if ($response = $this->validasiWifiSekolah($request->ip_lan)) {
+            return $response;
         }
-        $hari = $now->isoFormat('dddd');
-        $jadwal = Jadwal::where('ruangan_id', $qr->ruangan_id)
-            ->where('hari', $hari)
-            ->where('jam_mulai', '<=', $time)
-            ->where('jam_selesai', '>=', $time)
-            ->first();
 
-        if (!$jadwal) {
-            return response()->json(['message' => 'Tidak ada jadwal aktif untuk ruangan ini sekarang.'], 422);
+        $user = Auth::user();
+        $now = Carbon::now(config('sekolah.timezone'));
+
+        if ($response = $this->validasiHariLibur($now)) {
+            return $response;
         }
+
+        $tanggal = $now->toDateString();
+        $result = $this->getJadwalAktif($request->token, $now);
+
+        if (!$result['success']) {
+            return $result['response'];
+        }
+
+        $jadwal = $result['jadwal'];
         $guruIdAktif = $jadwal->guru_id;
         if ($user->guru_id !== $guruIdAktif) {
             return response()->json(['message' => 'Anda bukan guru yang dijadwalkan pada pertemuan ini.'], 403);
@@ -56,7 +60,7 @@ class absenqrController extends Controller
             ->exists();
 
         if ($exists) {
-            return response()->json(['message' => 'Absensi untuk jadwal ini sudah tercatat.'], 409);
+            return response()->json(['message' => 'Absensi untuk jadwal ini sudah tercatat.']);
         }
         if ($request->hasFile('foto')) {
             $fotoPath = $this->uploadFoto($request->file('foto'));
@@ -83,7 +87,7 @@ class absenqrController extends Controller
                 $existing = Absensi::where('jadwal_id', $jadwal->id)
                     ->whereDate('tanggal', $tanggal)
                     ->first();
-                return response()->json(['message' => 'Absensi sudah tercatat (race condition terdeteksi).', 'data' => $existing], 409);
+                return response()->json(['message' => 'Absensi sudah tercatat (race condition terdeteksi).', 'data' => $existing]);
             }
             throw $e;
         }
@@ -91,9 +95,19 @@ class absenqrController extends Controller
 
     private function hitungStatus($nowCarbon, $jamSelesaiString)
     {
-        $jamSelesai = Carbon::createFromFormat('H:i:s', $jamSelesaiString, 'Asia/Jakarta');
-        $toleransiMenit = 10;
-        return $nowCarbon->lte($jamSelesai->copy()->addMinutes($toleransiMenit)) ? 'Hadir' : 'Terlambat';
+        $jamSelesai = Carbon::createFromFormat(
+            'H:i:s',
+            $jamSelesaiString,
+            config('sekolah.timezone')
+        );
+
+        $toleransiMenit = config('sekolah.absensi.toleransi_terlambat_menit');
+
+        return $nowCarbon->lte(
+            $jamSelesai->copy()->addMinutes($toleransiMenit)
+        )
+            ? 'Hadir'
+            : 'Terlambat';
     }
 
     private function uploadFoto($file)
@@ -111,37 +125,47 @@ class absenqrController extends Controller
 
     public function validateScan(Request $request)
     {
+        $today = Carbon::now(config('sekolah.timezone'));
+
         $absen = AbsensiHarian::where('guru_id', Auth::user()->guru_id)
-            ->whereDate('tanggal', Carbon::now('Asia/Jakarta')->toDateString())
+            ->whereDate('tanggal', $today->toDateString())
             ->first();
+
         if (!$absen) {
-            return response()->json(['message' => 'Lakukan absen kehadiran hari ini'], 409);
+            return response()->json(['message' => 'Lakukan absen kehadiran hari ini']);
         }
-        
+
+        if (in_array($absen->status, ['Izin', 'Sakit'])) {
+
+            return response()->json([
+                'message' => "Anda absen {$absen->status} hari ini!"
+            ]);
+        }
+
         $request->validate([
-            'token' => 'required|string',
+            'token'  => 'required|string',
+            'ip_lan' => 'required|string',
         ]);
 
+        // Validasi IP LAN sekolah
+        if ($response = $this->validasiWifiSekolah($request->ip_lan)) {
+            return $response;
+        }
+
         $user = Auth::user();
-        $now = Carbon::now('Asia/Jakarta');
+        $now = Carbon::now(config('sekolah.timezone'));
+        if ($response = $this->validasiHariLibur($now)) {
+            return $response;
+        }
         $tanggal = $now->toDateString();
-        $time = $now->format('H:i:s');
 
-        $qr = QrKelas::where('token', $request->token)->where('aktif', 1)->first();
-        if (!$qr) {
-            return response()->json(['status' => 'error', 'message' => 'QR tidak valid atau tidak aktif'], 422);
+        $result = $this->getJadwalAktif($request->token, $now);
+
+        if (!$result['success']) {
+            return $result['response'];
         }
 
-        $hari = $now->isoFormat('dddd');
-        $jadwal = Jadwal::where('ruangan_id', $qr->ruangan_id)
-            ->where('hari', $hari)
-            ->where('jam_mulai', '<=', $time)
-            ->where('jam_selesai', '>=', $time)
-            ->first();
-
-        if (!$jadwal) {
-            return response()->json(['status' => 'error', 'message' => 'Tidak ada jadwal aktif untuk ruangan ini sekarang.'], 422);
-        }
+        $jadwal = $result['jadwal'];
 
         if ($user->guru_id !== $jadwal->guru_id) {
             return response()->json(['status' => 'error', 'message' => 'Anda bukan guru yang dijadwalkan pada pertemuan ini.'], 403);
@@ -149,21 +173,97 @@ class absenqrController extends Controller
 
         $exists = Absensi::where('jadwal_id', $jadwal->id)->whereDate('tanggal', $tanggal)->exists();
         if ($exists) {
-            return response()->json(['status' => 'warning', 'message' => 'Absensi untuk jadwal ini sudah tercatat.'], 409);
+            return response()->json(['status' => 'warning', 'message' => 'Absensi untuk jadwal ini sudah tercatat.']);
         }
-        $jam_mulai = Carbon::parse($jadwal->jam_mulai)->format('H:i');
-        $jam_selesai = Carbon::parse($jadwal->jam_selesai)->format('H:i');
+        $jam_mulai = Carbon::parse(
+            $jadwal->jam_mulai,
+            config('sekolah.timezone')
+        )->format('H:i');
+
+        $jam_selesai = Carbon::parse(
+            $jadwal->jam_selesai,
+            config('sekolah.timezone')
+        )->format('H:i');
 
         return response()->json([
             'status' => 'ok',
             'message' => 'Jadwal valid',
             'jadwal' => [
                 'mapel' => $jadwal->mataPelajaran->nama_mapel,
-                'kelas' => $jadwal->kelas->kelas .' '. $jadwal->kelas->jurusan->nama.' '. $jadwal->kelas->rombel,
+                'kelas' => $jadwal->kelas->kelas . ' ' . $jadwal->kelas->jurusan->nama . ' ' . $jadwal->kelas->rombel,
                 'ruangan' => $jadwal->ruangan->nama,
                 'jam_mulai' => $jam_mulai,
                 'jam_selesai' => $jam_selesai,
             ]
         ]);
+    }
+
+    private function validasiHariLibur(Carbon $tanggal)
+    {
+        $libur = cekHariLibur($tanggal);
+
+        if ($libur['libur']) {
+
+            return response()->json([
+
+                'message' => "Hari ini libur ({$libur['nama']}). Tidak dapat melakukan absensi."
+
+            ], 422);
+        }
+
+        return null;
+    }
+
+    private function getJadwalAktif(string $ruanganId, Carbon $now): array
+    {
+        $time = $now->format('H:i:s');
+
+        $ruangan = Ruangan::find($ruanganId);
+
+        if (!$ruangan) {
+            return [
+                'success' => false,
+                'response' => response()->json([
+                    'message' => 'QR tidak valid.'
+                ], 422),
+            ];
+        }
+
+        $hari = $now->isoFormat('dddd');
+
+        $jadwal = Jadwal::where('ruangan_id', $ruangan->id)
+            ->where('hari', $hari)
+            ->where('jam_mulai', '<=', $time)
+            ->where('jam_selesai', '>=', $time)
+            ->first();
+
+        if (!$jadwal) {
+            return [
+                'success' => false,
+                'response' => response()->json([
+                    'message' => 'Tidak ada jadwal aktif untuk ruangan ini sekarang.'
+                ], 422),
+            ];
+        }
+
+        return [
+            'success' => true,
+            'ruangan' => $ruangan,
+            'jadwal' => $jadwal,
+        ];
+    }
+
+    private function validasiWifiSekolah(string $ip)
+    {
+        $ipPrefix = Setting::where('key', 'alamat_ip')->value('value');
+
+        if (!str_starts_with($ip, $ipPrefix)) {
+
+            return response()->json([
+                'message' => 'Anda harus terhubung ke WiFi sekolah!'
+            ], 403);
+        }
+
+        return null;
     }
 }

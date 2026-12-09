@@ -3,9 +3,7 @@
 function renderRuanganRow(item, index, currentPage, perPage) {
     const no = (currentPage - 1) * perPage + index + 1;
 
-    const qrButton = item.qr_kelas
-        ? `<a href="/qr-kelas/${item.id}/download" class="btn btn-purple btn-sm">Download</a>`
-        : `<button class="btn btn-primary btn-generate" data-id="${item.id}">Generate</button>`;
+    const qrButton = `<a href="/qr-kelas/${item.id}/download" class="btn btn-purple btn-sm">Download</a>`;
 
     return `
         <tr>

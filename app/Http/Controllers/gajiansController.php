@@ -2,135 +2,189 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
 use App\Models\Absensi;
 use App\Models\Guru;
 use App\Models\Potongan;
 use App\Models\Setting;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class gajiansController extends Controller
 {
-    function index()
+    public function index()
     {
         $guru = Guru::all();
         return view('gaji', compact('guru'));
     }
 
+    public function indexAll()
+    {
+        return view('gajiall');
+    }
+
+    /**
+     * Honor mengajar per JP
+     */
+    private function getHonorMengajar()
+    {
+        return (int) preg_replace(
+            '/[^0-9]/',
+            '',
+            Setting::where('key', 'gaji_mengajar')->value('value') ?? 0
+        );
+    }
+
+    /**
+     * Total seluruh potongan
+     */
+    private function getTotalPotongan()
+    {
+        return Potongan::sum('jumlah_potongan');
+    }
+
+    /**
+     * Filter Gaji Bulanan
+     */
     public function filter(Request $request)
     {
         try {
-            $settings = Setting::whereIn('key', ['gaji_mengajar', 'minggu', 'jp'])
-                ->pluck('value', 'key');
 
-            $gajiMengajar = (int) preg_replace('/[^0-9]/', '', $settings['gaji_mengajar'] ?? 0);
-            $minggu = (int) ($settings['minggu'] ?? 4);
-            $jp     = (int) ($settings['jp'] ?? 40);
-
-            $totalPotongan = Potongan::sum('jumlah_potongan');
-
-            $bulan  = $request->bulan;
-            $tahun  = $request->tahun;
+            $bulan = $request->bulan;
+            $tahun = $request->tahun;
             $search = $request->search;
 
-            $query = DB::table('gurus as g')
-                ->leftJoin('jabatans as j', 'j.id', '=', 'g.jabatan_id')
-                ->leftJoin('absensis as a', function ($join) use ($bulan, $tahun) {
-                    $join->on('a.guru_id', '=', 'g.id')
-                        ->whereMonth('a.tanggal', $bulan)
-                        ->whereYear('a.tanggal', $tahun)
-                        ->where('a.status', 'Hadir');
-                })
-                ->leftJoin('jadwals as jd', 'jd.id', '=', 'a.jadwal_id')
-                ->select(
-                    'g.id as guru_id',
-                    'g.nama',
-                    'j.jabatan',
-                    'j.nominal_gaji',
-                    DB::raw('COUNT(DISTINCT jd.mapel_id) as total_mapel'),
-                    DB::raw('COUNT(a.id) as total_hadir')
-                )
-                ->when(
-                    $search,
-                    fn($q) =>
-                    $q->where('g.nama', 'like', "%$search%")
-                )
-                ->groupBy('g.id', 'g.nama', 'j.jabatan', 'j.nominal_gaji');
+            $honorPerJP = $this->getHonorMengajar();
+            $totalPotongan = $this->getTotalPotongan();
+
+            $query = Guru::query()
+                ->with('jabatan')
+                ->when($search, function ($q) use ($search) {
+                    $q->where('nama', 'like', "%{$search}%");
+                });
 
             if (Auth::user()->jabatan->jabatan !== 'admin') {
-                $query->where('g.id', Auth::user()->guru->id);
+                $query->where('id', Auth::user()->guru->id);
             }
 
-            $data = $query->paginate(10);
+            $gurus = $query->paginate(10);
 
-            $data->getCollection()->transform(function ($item) use (
-                $minggu,
-                $jp,
-                $gajiMengajar,
+            $gurus->getCollection()->transform(function ($guru) use (
+                $bulan,
+                $tahun,
+                $honorPerJP,
                 $totalPotongan
             ) {
-                $gapok       = $jp * ($item->nominal_gaji ?? 0) * $minggu;
-                $honorMapel  = $item->total_hadir * $gajiMengajar;
-                $totalGaji   = $gapok + $honorMapel - $totalPotongan;
+
+                /**
+                 * ================================
+                 * ABSENSI HARIAN
+                 * ================================
+                 */
+
+                $hadirHarian = DB::table('absensi_harians')
+                    ->where('guru_id', $guru->id)
+                    ->whereMonth('tanggal', $bulan)
+                    ->whereYear('tanggal', $tahun)
+                    ->where('status', 'Hadir')
+                    ->count();
+
+                /**
+                 * ================================
+                 * ABSENSI MAPEL
+                 * ================================
+                 */
+
+                $absensiMapel = Absensi::with('jadwal')
+                    ->where('guru_id', $guru->id)
+                    ->whereMonth('tanggal', $bulan)
+                    ->whereYear('tanggal', $tahun)
+                    ->where('status', 'Hadir')
+                    ->get();
+                /**
+                 * ================================
+                 * TOTAL JP MENGAJAR
+                 * ================================
+                 */
+
+                $totalJP = $absensiMapel->sum(function ($item) {
+                    return optional($item->jadwal)->total_jam ?? 0;
+                });
+
+                /**
+                 * ================================
+                 * GAJI POKOK
+                 * Berdasarkan hadir harian
+                 * ================================
+                 */
+
+                $gapok = $hadirHarian * ($guru->jabatan->nominal_gaji ?? 0);
+
+                /**
+                 * ================================
+                 * HONOR MENGAJAR
+                 * Berdasarkan total JP
+                 * ================================
+                 */
+
+                $honorMengajar = $totalJP * $honorPerJP;
+
+                /**
+                 * ================================
+                 * TOTAL GAJI
+                 * ================================
+                 */
+
+                $pendapatan = $gapok + $honorMengajar;
+
+                $totalPotongan = $pendapatan > 0
+                    ? $this->getTotalPotongan()
+                    : 0;
+
+                $totalGaji = $pendapatan - $totalPotongan;
 
                 return [
-                    'guru_id'        => $item->guru_id,
-                    'nama'           => $item->nama,
-                    'jabatan'        => $item->jabatan ?? '-',
-                    'gapok'          => $gapok,
-                    'total_mapel'    => strtolower($item->jabatan) === 'guru'
-                        ? $item->total_mapel
-                        : '-',
-                    'total_hadir'    => $item->total_hadir,
-                    'total_gaji'     => $totalGaji,
+                    'guru_id' => $guru->id,
+                    'nama' => $guru->nama,
+                    'jabatan' => $guru->jabatan->jabatan ?? '-',
+
+                    // Presensi
+                    'total_hadir' => $hadirHarian,
+                    'total_jp' => $totalJP,
+
+                    // Gaji
+                    'gapok' => $gapok,
+                    'honor_mengajar' => $honorMengajar,
+                    'potongan' => $totalPotongan,
+                    'total_gaji' => $totalGaji,
                 ];
             });
 
-            return response()->json($data);
-        } catch (\Exception $e) {
-            return response()->json(['message' => $e->getMessage()], 500);
+            return response()->json($gurus);
+        } catch (\Throwable $e) {
+
+            return response()->json([
+                'message' => $e->getMessage()
+            ], 500);
         }
-    }
-
-
-    function indexAll()
-    {
-        return view('gajiall');
     }
 
     public function filterAll(Request $request)
     {
         try {
+
             $tahun = $request->tahun;
 
-            $settings = Setting::where('key', 'minggu')->value('value') ?? 4;
-            $minggu = (int) $settings;
-            $totalPotongan = Potongan::sum('jumlah_potongan');
+            $honorPerJP = $this->getHonorMengajar();
+            $totalPotongan = $this->getTotalPotongan();
 
-            $query = DB::table('gurus as g')
-                ->leftJoin('jabatans as jbt', 'jbt.id', '=', 'g.jabatan_id')
-                ->leftJoin('absensi_harians as a', function ($join) use ($tahun) {
-                    $join->on('a.guru_id', '=', 'g.id')
-                        ->whereYear('a.tanggal', $tahun);
-                })
-                ->select(
-                    'g.id as guru_id',
-                    'g.nama',
-                    'jbt.jabatan',
-                    'jbt.nominal_gaji',
-                    DB::raw('MONTH(a.tanggal) as bulan_index'),
-                    DB::raw('SUM(CASE WHEN a.status = "Hadir" THEN 1 ELSE 0 END) as total_hadir')
-                )
-                ->whereNotNull('a.tanggal')
-                ->groupBy('g.id', 'g.nama', 'jbt.jabatan', 'jbt.nominal_gaji', 'bulan_index')
-                ->orderBy('bulan_index');
+            $query = Guru::query()->with('jabatan');
 
             if (Auth::user()->jabatan->jabatan !== 'admin') {
-                $query->where('g.id', Auth::user()->guru->id);
+                $query->where('id', Auth::user()->guru->id);
             }
 
-            $data = $query->get();
+            $gurus = $query->get();
 
             $bulanNames = [
                 1 => 'Januari',
@@ -144,83 +198,239 @@ class gajiansController extends Controller
                 9 => 'September',
                 10 => 'Oktober',
                 11 => 'November',
-                12 => 'Desember'
+                12 => 'Desember',
             ];
 
-            $result = $data->map(function ($item) use ($minggu, $totalPotongan, $bulanNames) {
-                $gapok = 40 * ($item->nominal_gaji ?? 0) * $minggu;
-                $totalGaji = $gapok - $totalPotongan;
+            $result = collect();
 
-                return [
-                    'guru_id' => $item->guru_id,
-                    'nama' => $item->nama,
-                    'jabatan' => $item->jabatan ?? '-',
-                    'bulan_index' => $item->bulan_index,
-                    'bulan' => $bulanNames[$item->bulan_index] ?? '-',
-                    'total_hadir' => (int) $item->total_hadir,
-                    'total_gaji' => $totalGaji,
-                ];
-            });
+            foreach ($gurus as $guru) {
+
+                for ($bulan = 1; $bulan <= 12; $bulan++) {
+
+                    /**
+                     * ============================
+                     * HADIR HARIAN
+                     * ============================
+                     */
+                    $hadirHarian = DB::table('absensi_harians')
+                        ->where('guru_id', $guru->id)
+                        ->whereYear('tanggal', $tahun)
+                        ->whereMonth('tanggal', $bulan)
+                        ->where('status', 'Hadir')
+                        ->count();
+
+                    /**
+                     * ============================
+                     * ABSENSI MAPEL
+                     * ============================
+                     */
+                    $absensiMapel = Absensi::with('jadwal')
+                        ->where('guru_id', $guru->id)
+                        ->whereYear('tanggal', $tahun)
+                        ->whereMonth('tanggal', $bulan)
+                        ->where('status', 'Hadir')
+                        ->get();
+
+                    /**
+                     * ============================
+                     * TOTAL JP
+                     * ============================
+                     */
+                    $totalJP = $absensiMapel->sum(function ($item) {
+                        return optional($item->jadwal)->total_jam ?? 0;
+                    });
+
+                    /**
+                     * ============================
+                     * PERHITUNGAN GAJI
+                     * ============================
+                     */
+                    $gapok = $hadirHarian * ($guru->jabatan->nominal_gaji ?? 0);
+
+                    $honorMengajar = $totalJP * $honorPerJP;
+
+                    $pendapatan = $gapok + $honorMengajar;
+
+                    $totalPotongan = $pendapatan > 0
+                        ? $this->getTotalPotongan()
+                        : 0;
+
+                    $totalGaji = $pendapatan - $totalPotongan;
+
+                    /**
+                     * Jangan tampilkan bulan kosong
+                     */
+                    if ($hadirHarian == 0 && $totalJP == 0) {
+                        continue;
+                    }
+
+                    $result->push([
+                        'guru_id' => $guru->id,
+                        'nama' => $guru->nama,
+                        'jabatan' => $guru->jabatan->jabatan ?? '-',
+
+                        'bulan_index' => $bulan,
+                        'bulan' => $bulanNames[$bulan],
+
+                        'total_hadir' => $hadirHarian,
+                        'total_jp' => $totalJP,
+
+                        'gapok' => $gapok,
+                        'honor_mengajar' => $honorMengajar,
+                        'potongan' => $totalPotongan,
+
+                        'total_gaji' => $totalGaji,
+                    ]);
+                }
+            }
 
             return response()->json($result);
-        } catch (\Exception $e) {
-            return response()->json(['error' => $e->getMessage()], 500);
+        } catch (\Throwable $e) {
+
+            return response()->json([
+                'error' => $e->getMessage()
+            ], 500);
         }
     }
 
     public function getDataGuru($id, $bulan, $tahun)
     {
         try {
-            $potongan = Potongan::all();
+
             $guru = Guru::with('jabatan')->findOrFail($id);
-            $jabatan = Guru::whereHas('Jabatan', function ($q) {
+
+            $jabatan = Guru::whereHas('jabatan', function ($q) {
                 $q->where('jabatan', 'bendahara');
             })->first();
-            $settings = Setting::whereIn('key', ['gaji_mengajar', 'minggu', 'jp'])
-                ->pluck('value', 'key');
 
-            $gajiMengajar = isset($settings['gaji_mengajar'])
-                ? preg_replace('/[^0-9]/', '', $settings['gaji_mengajar'])
-                : 0;
+            $potongan = Potongan::all();
 
-            $minggu = isset($settings['minggu'])
-                ? (int) $settings['minggu']
-                : 4;
+            $honorPerJP = $this->getHonorMengajar();
 
-            $absensi = Absensi::with('mataPelajaran')
-                ->selectRaw('mapel_id, SUM(CASE WHEN status = "Hadir" THEN 1 ELSE 0 END) as hadir')
+            /**
+             * ======================================
+             * HADIR HARIAN
+             * ======================================
+             */
+
+            $hadirHarian = DB::table('absensi_harians')
                 ->where('guru_id', $guru->id)
                 ->whereMonth('tanggal', $bulan)
                 ->whereYear('tanggal', $tahun)
-                ->groupBy('mapel_id')
+                ->where('status', 'Hadir')
+                ->count();
+
+            /**
+             * ======================================
+             * ABSENSI MAPEL
+             * ======================================
+             */
+
+            $absensi = Absensi::with([
+                'mataPelajaran',
+                'jadwal'
+            ])
+                ->where('guru_id', $guru->id)
+                ->whereMonth('tanggal', $bulan)
+                ->whereYear('tanggal', $tahun)
+                ->where('status', 'Hadir')
                 ->get();
 
-            $jp = isset($settings['jp']) ? (int) $settings['jp'] : 40;
-            $gapok = $jp * ($guru->jabatan->nominal_gaji ?? 0) * $minggu;
+            /**
+             * ======================================
+             * GROUP MAPEL
+             * ======================================
+             */
 
-            $totalMengajar = $absensi->sum(function ($item) use ($gajiMengajar) {
-                return $item->hadir * $gajiMengajar;
-            });
+            $detailMapel = $absensi
+                ->groupBy('mapel_id')
+                ->map(function ($items) use ($honorPerJP) {
+
+                    $mapel = $items->first()->mataPelajaran->nama_mapel;
+
+                    $jp = optional($items->first()->jadwal)->total_jam ?? 0;
+
+                    $hadir = $items->count();
+
+                    $totalJP = $hadir * $jp;
+
+                    $honor = $totalJP * $honorPerJP;
+
+                    return (object) [
+
+                        'mapel' => $mapel,
+
+                        'jp' => $jp,
+
+                        'hadir' => $hadir,
+
+                        'total_jp' => $totalJP,
+
+                        'honor' => $honor,
+
+                    ];
+                })
+                ->values();
+
+            /**
+             * ======================================
+             * PERHITUNGAN GAJI
+             * ======================================
+             */
+
+            $gapok = $hadirHarian * ($guru->jabatan->nominal_gaji ?? 0);
+
+            $totalJP = $detailMapel->sum('total_jp');
+
+            $totalMengajar = $detailMapel->sum('honor');
 
             $totalPotongan = $potongan->sum('jumlah_potongan');
+            $gajiKotor = $gapok + $totalMengajar;
+
+            $totalPotongan = $gajiKotor > 0
+                ? $potongan->sum('jumlah_potongan')
+                : 0;
+
+            $gajiBersih = $gajiKotor - $totalPotongan;
 
             $totalAkhir = $gapok + $totalMengajar - $totalPotongan;
 
-            return view('dgaji', compact(
-                'guru',
-                'absensi',
-                'bulan',
-                'tahun',
-                'jabatan',
-                'potongan',
-                'gajiMengajar',
-                'gapok',
-                'totalMengajar',
-                'totalPotongan',
-                'totalAkhir'
-            ));
-        } catch (\Exception $e) {
-            return back()->with('error', 'Terjadi kesalahan: ' . $e->getMessage());
+            return view(
+                'dgaji',
+                compact(
+                    'guru',
+                    'jabatan',
+
+                    'bulan',
+                    'tahun',
+
+                    'potongan',
+
+                    'detailMapel',
+
+                    'hadirHarian',
+
+                    'honorPerJP',
+
+                    'gapok',
+
+                    'totalJP',
+
+                    'totalMengajar',
+
+                    'totalPotongan',
+                    'gajiKotor',
+                    'gajiBersih',
+
+                    'totalAkhir'
+                )
+            );
+        } catch (\Throwable $e) {
+
+            return back()->with(
+                'error',
+                $e->getMessage()
+            );
         }
     }
 }

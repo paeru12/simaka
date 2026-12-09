@@ -3,7 +3,8 @@
         <h5 class="card-title">Absensi Harian</h5>
         <p class="card-text">Scan QR dan ambil foto untuk absen datang.</p>
 
-        <video id="preview" class="border border-2 rounded w-100" style="max-height: 300px;" autoplay playsinline></video>
+        <video id="preview" class="border border-2 rounded w-100" style="max-height: 300px;" autoplay
+            playsinline></video>
         <canvas id="canvas" class="d-none"></canvas>
 
         <div id="photoPreview" class="mt-3 d-none">
@@ -21,197 +22,228 @@
 </div>
 
 @push('scripts')
-@php
-use App\Models\Setting;
-$ipPrefix = Setting::where("key","alamat_ip")->value("value");  // contoh: 10.208.
-@endphp
+    @php
+        use App\Models\Setting;
+        $ipPrefix = Setting::where('key', 'alamat_ip')->value('value'); // contoh: 10.208.
+    @endphp
 
-<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="{{ asset('assets/js/services/NetworkService.js') }}"></script>
+    <script>
+        
+        $('#absenharians').on('shown.bs.modal', function() {
 
-<script>
-const videoHarian = document.getElementById('preview');
-const canvasHarian = document.getElementById('canvas');
-const ctxHarian = canvasHarian.getContext("2d", { willReadFrequently: true });
-const captureBtnHarian = document.getElementById('captureBtn');
+            startCameraHarian();
 
-let qrTokenHarian = null;
-let streamHarian = null;
-let scanningHarian = false;
+            NetworkService.getLocalIP()
+                .then(ip => {
+                    // console.log("IP :", ip);
+                });
 
-// ========================
-//  CAMERA
-// ========================
-let currentFacingModeHarian = "user";
-
-async function startCameraHarian() {
-    if (streamHarian) {
-        streamHarian.getTracks().forEach(t => t.stop());
-    }
-
-    try {
-        streamHarian = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: currentFacingModeHarian }
         });
 
-        videoHarian.srcObject = streamHarian;
-        videoHarian.play();
 
-        scanningHarian = true;
-        requestAnimationFrame(scanQRCodeHarian);
+        const videoHarian = document.getElementById('preview');
+        const canvasHarian = document.getElementById('canvas');
+        const ctxHarian = canvasHarian.getContext("2d", {
+            willReadFrequently: true
+        });
+        const captureBtnHarian = document.getElementById('captureBtn');
 
-    } catch (err) {
-        Swal.fire("Error", "Kamera tidak dapat diakses: " + err.message, "error");
-    }
-}
+        let qrTokenHarian = null;
+        let streamHarian = null;
+        let scanningHarian = false;
 
-document.getElementById('switchCameraBtn').addEventListener('click', () => {
-    currentFacingModeHarian =
-        currentFacingModeHarian === "environment" ? "user" : "environment";
+        // ========================
+        //  CAMERA
+        // ========================
+        const isMobileHarian = /Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i.test(
+            navigator.userAgent
+        );
+        if (!isMobileHarian) {
+            document.getElementById('switchCameraBtn').style.display = 'none';
+        }
 
-    startCameraHarian();
-});
+        // HP -> kamera belakang
+        // Laptop/Desktop -> kamera bawaan
+        let currentFacingModeHarian = isMobileHarian ? "environment" : null;
 
-// ========================
-//  SCAN QR
-// ========================
-function scanQRCodeHarian() {
-    if (!scanningHarian) return;
+        async function startCameraHarian() {
 
-    if (videoHarian.readyState === videoHarian.HAVE_ENOUGH_DATA) {
-        canvasHarian.width = videoHarian.videoWidth;
-        canvasHarian.height = videoHarian.videoHeight;
+            if (streamHarian) {
+                streamHarian.getTracks().forEach(track => track.stop());
+            }
 
-        ctxHarian.drawImage(videoHarian, 0, 0, canvasHarian.width, canvasHarian.height);
-        const imageData = ctxHarian.getImageData(0, 0, canvasHarian.width, canvasHarian.height);
-
-        const code = jsQR(imageData.data, imageData.width, imageData.height);
-
-        if (code) {
-            scanningHarian = false;
-            qrTokenHarian = code.data;
-
-            $.ajax({
-                url: "{{ route('absensi.validateGuru') }}",
-                method: "POST",
-                data: JSON.stringify({ token: qrTokenHarian,ip_lan: ipLAN }),
-                contentType: "application/json",
-                headers: { "X-CSRF-TOKEN": "{{ csrf_token() }}" },
-
-                success(res) {
-                    if (res.status === 'ok') {
-                        Swal.fire({
-                            icon: 'info',
-                            title: 'Konfirmasi Guru',
-                            html: `<b>Nama:</b> ${res.guru.nama}<br><br>Lanjut absen?`,
-                            showCancelButton: true,
-                            confirmButtonText: 'Ya',
-                        });
-                    } else {
-                        Swal.fire("Error", res.message, "error");
-                    }
-                },
-
-                error(xhr) {
-                    Swal.fire("Error", xhr.responseJSON?.message ?? "Gagal validasi QR", "error");
-                }
+            const permission = await navigator.permissions.query({
+                name: "camera"
             });
 
-            return;
+            const constraints = isMobileHarian ? {
+                video: {
+                    facingMode: currentFacingModeHarian
+                }
+            } : {
+                video: true
+            };
+
+            streamHarian = await navigator.mediaDevices.getUserMedia(constraints);
+
+            videoHarian.srcObject = streamHarian;
+
+            await videoHarian.play();
+
+            scanningHarian = true;
+
+            requestAnimationFrame(scanQRCodeHarian);
         }
-    }
 
-    requestAnimationFrame(scanQRCodeHarian);
-}
+        document.getElementById('switchCameraBtn').addEventListener('click', () => {
+            if (!isMobileHarian) return;
 
-// ========================
-//  FOTO BUKTI
-// ========================
-captureBtnHarian.addEventListener('click', () => {
-    if (!qrTokenHarian) {
-        Swal.fire("Warning", "QR belum terbaca!", "warning");
-        return;
-    }
+            currentFacingModeHarian =
+                currentFacingModeHarian === "environment" ?
+                "user" :
+                "environment";
 
-    canvasHarian.width = videoHarian.videoWidth;
-    canvasHarian.height = videoHarian.videoHeight;
-    ctxHarian.drawImage(videoHarian, 0, 0, canvasHarian.width, canvasHarian.height);
+            startCameraHarian();
+        });
 
-    const dataURL = canvasHarian.toDataURL('image/jpeg', 0.7);
+        // ========================
+        //  SCAN QR
+        // ========================
+        async function scanQRCodeHarian() {
+            if (!scanningHarian) return;
 
-    const formData = new FormData();
-    formData.append("qr_token", qrTokenHarian);
-    formData.append("foto", dataURLtoFile(dataURL, "bukti.jpg"));
+            if (videoHarian.readyState === videoHarian.HAVE_ENOUGH_DATA) {
+                canvasHarian.width = videoHarian.videoWidth;
+                canvasHarian.height = videoHarian.videoHeight;
 
-    $.ajax({
-        url: "{{ route('absensi.harian.datang') }}",
-        type: "POST",
-        data: formData,
-        processData: false,
-        contentType: false,
-        headers: { "X-CSRF-TOKEN": "{{ csrf_token() }}" },
+                ctxHarian.drawImage(videoHarian, 0, 0, canvasHarian.width, canvasHarian.height);
+                const imageData = ctxHarian.getImageData(0, 0, canvasHarian.width, canvasHarian.height);
 
-        success(res) {
-            Swal.fire(res.status === "success" ? "Berhasil" : "Gagal", res.message, res.status);
-            if (res.status === "success") setTimeout(() => location.reload(), 800);
-        },
-        error(xhr) {
-            Swal.fire("Error", xhr.responseJSON?.message ?? "Gagal mengirim absensi!", "error");
-        }
-    });
-});
+                const code = jsQR(imageData.data, imageData.width, imageData.height);
 
-function dataURLtoFile(dataurl, filename) {
-    const arr = dataurl.split(',');
-    const mime = arr[0].match(/:(.*?);/)[1];
-    const bstr = atob(arr[1]);
-    let n = bstr.length;
-    const u8arr = new Uint8Array(n);
-    while (n--) u8arr[n] = bstr.charCodeAt(n);
-    return new File([u8arr], filename, { type: mime });
-}
+                if (code) {
+                    scanningHarian = false;
+                    qrTokenHarian = code.data;
+                    const ipLAN = await NetworkService.getLocalIP();
+                    if (!ipLAN) {
 
-// ========================
-//  MODAL EVENT
-// ========================
-let ipLAN = null;
+                        Swal.fire({
+                            icon: "error",
+                            title: "Gagal",
+                            text: "IP LAN tidak berhasil diperoleh. Pastikan perangkat terhubung ke jaringan sekolah."
+                        });
 
-// Ambil IP LAN via WebRTC
-async function getLocalIP() {
-    return new Promise((resolve) => {
-        let pc = new RTCPeerConnection({iceServers: []});
-        pc.createDataChannel("");
-        pc.createOffer().then(offer => pc.setLocalDescription(offer));
+                        scanningHarian = true;
+                        requestAnimationFrame(scanQRCodeHarian);
+                        return;
+                    }
+                    $.ajax({
+                        url: "{{ route('absensi.validateGuru') }}",
+                        method: "POST",
+                        data: JSON.stringify({
+                            token: qrTokenHarian,
+                            ip_lan: ipLAN
+                        }),
+                        contentType: "application/json",
+                        headers: {
+                            "X-CSRF-TOKEN": "{{ csrf_token() }}"
+                        },
 
-        pc.onicecandidate = (event) => {
-            if (!event || !event.candidate) return;
-            let ipRegex = /([0-9]{1,3}(\.[0-9]{1,3}){3})/;
-            let ipMatch = ipRegex.exec(event.candidate.candidate);
-            if (ipMatch) {
-                resolve(ipMatch[1]);
-                pc.close();
+                        success(res) {
+                            if (res.status === 'ok') {
+                                Swal.fire({
+                                    icon: 'info',
+                                    title: 'Konfirmasi Guru',
+                                    html: `<b>Nama:</b> ${res.guru.nama}<br><br>Lanjut absen?`,
+                                    showCancelButton: true,
+                                    confirmButtonText: 'Ya',
+                                });
+                            } else {
+                                Swal.fire("Gagal", res.message, "error");
+                            }
+                        },
+
+                        error(xhr) {
+                            Swal.fire("Gagal", xhr.responseJSON?.message ?? "Gagal validasi QR", "error");
+                        }
+                    });
+
+                    return;
+                }
             }
-        };
-    });
-}
 
-// Panggil saat modal dibuka
-$('#absenharians').on('shown.bs.modal', async function() {
-    ipLAN = await getLocalIP();
-    console.log("IP LAN guru:", ipLAN);
+            requestAnimationFrame(scanQRCodeHarian);
+        }
 
-    startCameraHarian();
-});
+        // ========================
+        //  FOTO BUKTI
+        // ========================
+        captureBtnHarian.addEventListener('click', () => {
+            if (!qrTokenHarian) {
+                Swal.fire("Warning", "QR belum terbaca!", "warning");
+                return;
+            }
 
-$('#absenharians').on('hidden.bs.modal', function() {
-    if (streamHarian) {
-        streamHarian.getTracks().forEach(t => t.stop());
-    }
+            canvasHarian.width = videoHarian.videoWidth;
+            canvasHarian.height = videoHarian.videoHeight;
+            ctxHarian.drawImage(videoHarian, 0, 0, canvasHarian.width, canvasHarian.height);
 
-    scanningHarian = false;
-    qrTokenHarian = null;
-});
-</script>
+            const dataURL = canvasHarian.toDataURL('image/jpeg', 0.7);
 
+            const formData = new FormData();
+            formData.append("qr_token", qrTokenHarian);
+            formData.append("foto", dataURLtoFile(dataURL, "bukti.jpg"));
+
+            $.ajax({
+                url: "{{ route('absensi.harian.datang') }}",
+                type: "POST",
+                data: formData,
+                processData: false,
+                contentType: false,
+                headers: {
+                    "X-CSRF-TOKEN": "{{ csrf_token() }}"
+                },
+                beforeSend() {
+                    Swal.fire({
+                        title: 'Processing...',
+                        text: 'Menyimpan Absensi Anda',
+                        didOpen: () => Swal.showLoading(),
+                        allowOutsideClick: false
+                    });
+                },
+                success(res) {
+                    Swal.fire(res.status === "success" ? "Berhasil" : "Gagal", res.message, res.status);
+                    if (res.status === "success") setTimeout(() => location.reload(), 800);
+                },
+                error(xhr) {
+                    Swal.fire("Gagal", xhr.responseJSON?.message ?? "Gagal mengirim absensi!", "error");
+                }
+            });
+        });
+
+        function dataURLtoFile(dataurl, filename) {
+            const arr = dataurl.split(',');
+            const mime = arr[0].match(/:(.*?);/)[1];
+            const bstr = atob(arr[1]);
+            let n = bstr.length;
+            const u8arr = new Uint8Array(n);
+            while (n--) u8arr[n] = bstr.charCodeAt(n);
+            return new File([u8arr], filename, {
+                type: mime
+            });
+        }
+
+        $('#absenharians').on('hidden.bs.modal', function() {
+            if (streamHarian) {
+                streamHarian.getTracks().forEach(t => t.stop());
+            }
+
+            scanningHarian = false;
+            qrTokenHarian = null;
+        });
+    </script>
 @endpush

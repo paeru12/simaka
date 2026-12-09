@@ -31,7 +31,7 @@ $nama = $namas->value;
     <script src="{{ asset('assets/dist/sweetalert2.all.min.js') }}"></script>
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jqueryui/1.12.1/jquery-ui.min.js"></script>
-
+    @stack('styles')
 </head>
 
 <body>
@@ -65,6 +65,15 @@ $nama = $namas->value;
                             <a class="dropdown-item d-flex align-items-center" href="{{ route('admin.edits', Auth::user()->guru_id) }}">
                                 <i class="bi bi-person"></i>
                                 <span>My Profile</span>
+                            </a>
+                        </li>
+                        <li>
+                            <hr class="dropdown-divider">
+                        </li>
+                        <li>
+                            <a class="dropdown-item d-flex align-items-center" href="{{ route('qr.guru.download', Auth::user()->guru_id) }}">
+                                <i class="ri-download-2-fill"></i>
+                                <span>Download ID Card</span>
                             </a>
                         </li>
                         <li>

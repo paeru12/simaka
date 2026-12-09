@@ -29,7 +29,7 @@ $punyaJadwal = Jadwal::where('guru_id', $user->guru_id)->exists();
         <li class="nav-item">
             <a class="nav-link {{Request::is('absensi-harian') ? 'active' : 'collapsed'}}"
                 href="/absensi-harian">
-                <i class="ri ri-qr-scan-line"></i>
+                <i class="ri-qr-code-fill"></i>
                 <span>Absensi Harian</span>
             </a>
         </li>
@@ -124,8 +124,15 @@ $punyaJadwal = Jadwal::where('guru_id', $user->guru_id)->exists();
         <li class="nav-item">
             <a class="nav-link {{Request::is('potongan-gaji') ? 'active' : 'collapsed'}}"
                 href="{{route('potongan-gaji.index')}}">
-                <i class="bi bi-gear"></i>
+                <i class="ri-exchange-dollar-line"></i>
                 <span>Potongan Gaji</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link {{Request::is('hari-libur') ? 'active' : 'collapsed'}}"
+                href="{{route('hari-libur.index')}}">
+                <i class="bi bi-calendar-date-fill"></i>
+                <span>Hari Libur</span>
             </a>
         </li>
         <li class="nav-item">
@@ -161,7 +168,7 @@ $punyaJadwal = Jadwal::where('guru_id', $user->guru_id)->exists();
         <li class="nav-item">
             <a class="nav-link {{Request::is('absensi-harian') ? 'active' : 'collapsed'}}"
                 href="/absensi-harian">
-                <i class="ri ri-qr-scan-line"></i>
+                <i class="ri-qr-code-fill"></i>
                 <span>Absensi Harian</span>
             </a>
         </li>
@@ -216,7 +223,7 @@ $punyaJadwal = Jadwal::where('guru_id', $user->guru_id)->exists();
         <li class="nav-item">
             <a class="nav-link {{Request::is('absensi-harian') ? 'active' : 'collapsed'}}"
                 href="/absensi-harian">
-                <i class="ri ri-qr-scan-line"></i>
+                <i class="ri-qr-code-fill"></i>
                 <span>Absensi Harian</span>
             </a>
         </li>

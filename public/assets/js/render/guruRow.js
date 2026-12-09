@@ -7,9 +7,11 @@ function renderGuruRow(item, index, currentPage, perPage) {
 
     const jabatan = item.jabatan?.jabatan ?? '-';
 
-    const qrButton = item.qrguru
-        ? `<a href="/qr-guru/${item.id}/download" class="btn btn-purple btn-sm">Download</a>`
-        : `<button class="btn btn-primary btn-generate" data-id="${item.id}">Generate</button>`;
+    const qrButton = `
+        <a href="/qr-guru/${item.id}/download"
+        class="btn btn-purple btn-sm">
+            Download
+        </a>`;
 
     return `
         <tr>

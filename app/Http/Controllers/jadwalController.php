@@ -16,7 +16,7 @@ class jadwalController extends Controller
     {
         $mapel = MataPelajaran::all();
         $guru = Guru::whereHas('jabatan', function ($query) {
-            $query->where('jabatan', 'guru');
+            $query->whereNotIn('jabatan', ['admin', 'karyawan']);
         })->latest()->get();
         $kelas = Kelas::orderBy('kelas', 'asc')->get();
         $ruangan = Ruangan::all();

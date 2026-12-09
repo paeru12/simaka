@@ -4,11 +4,7 @@ function renderAdminRow(admin, index, currentPage, perPage) {
 
     const fotoSrc = admin.guru?.foto ?? "assets/img/blank.jpg";
 
-    const qr = admin.guru?.qrguru
-        ? `<a href="/qr-guru/${admin.guru_id}/download" class="btn btn-purple btn-sm">Download</a>`
-        : `<button class="btn btn-primary btn-generate" data-id="${admin.guru_id}">
-                Generate
-           </button>`;
+    const qr = `<a href="/qr-guru/${admin.guru_id}/download" class="btn btn-purple btn-sm">Download</a>`;
 
     return `
         <tr>

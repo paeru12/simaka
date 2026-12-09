@@ -19,7 +19,7 @@
                 <h5 class="card-title mb-0">Data Rekap Absen Guru & Staff</h5>
                 <div class="">
                     <button id="exportExcel" class="btn btn-success">
-                        Excel
+                        Export Excel
                     </button>
                 </div>
             </div>

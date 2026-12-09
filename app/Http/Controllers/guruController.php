@@ -34,7 +34,7 @@ class guruController extends Controller
     {
         $search = $request->search;
         $jbt = Jabatan::where('jabatan', 'admin')->first();
-        $query = Guru::with(['jabatan', 'qrguru', 'users'])
+        $query = Guru::with(['jabatan', 'users'])
             ->where('jabatan_id', '!=', $jbt->id)
             ->orderBy('created_at', 'desc');
 
@@ -164,14 +164,6 @@ class guruController extends Controller
                 if (file_exists($fotoPath)) {
                     unlink($fotoPath);
                 }
-            }
-
-            $qr = QrGuru::where('guru_id', $guru->id)->first();
-            if ($qr) {
-                if ($qr->file && file_exists(public_path($qr->file))) {
-                    unlink(public_path($qr->file));
-                }
-                $qr->delete();
             }
 
             User::where('guru_id', $guru->id)->delete();
